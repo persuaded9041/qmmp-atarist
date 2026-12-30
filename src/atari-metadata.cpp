@@ -3,6 +3,7 @@
 #include "atari-format.h"
 
 #include <QDebug>
+#include <QCoreApplication>
 #include <QCache>
 #include <QDateTime>
 #include <QMutex>
@@ -15,6 +16,12 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QIODevice>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace atari {
 namespace {
@@ -78,7 +85,11 @@ QString helperPath()
 {
     const auto overridePath = qEnvironmentVariable("QMMP_ATARI_HELPER");
     if (!overridePath.isEmpty()) return overridePath;
+#ifdef Q_OS_WIN
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("qmmp-atari-helper.exe"));
+#else
     return QDir::homePath() + QStringLiteral("/.local/libexec/qmmp-atari-helper");
+#endif
 }
 
 int loopCount()
@@ -229,6 +240,11 @@ namespace {
 bool runProbe(const QString &path, int loops, int threshold, LoopPolicy policy, TrackMetadata &info)
 {
     QProcess process;
+#ifdef Q_OS_WIN
+    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
+#endif
     if (debugEnabled())
         process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
     else

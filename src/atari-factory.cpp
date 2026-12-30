@@ -73,16 +73,16 @@ private:
     {
         const auto cacheRoot = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         const auto directory = QDir(cacheRoot).filePath(QStringLiteral("atari"));
-        const auto program = QFile::encodeName(helperPath()).toStdString();
+        const auto program = helperPath().toUtf8().toStdString();
         std::vector<std::string> args;
         for (const auto &argument : helperArguments(QStringLiteral("play"), m_path, m_loops, m_threshold,
                                                     m_info.fade ? LoopPolicy::ForceOn : LoopPolicy::ForceOff))
             args.push_back(argument.toUtf8().toStdString());
 
         if (!cacheRoot.isEmpty() && QDir().mkpath(directory) &&
-            m_pcm.start(program, args, QFile::encodeName(directory).toStdString(), debugEnabled()))
+            m_pcm.start(program, args, directory.toUtf8().toStdString(), debugEnabled()))
             return true;
-        return m_pcm.start(program, args, QFile::encodeName(QDir::tempPath()).toStdString(),
+        return m_pcm.start(program, args, QDir::tempPath().toUtf8().toStdString(),
                            debugEnabled());
     }
 

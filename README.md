@@ -28,6 +28,14 @@ and launch `~/.local/bin/qmmp-atari`.
 The binary package checks the target ABI before installing; use the source
 archive for other distributions or Qt versions.
 
+### Windows preview
+
+The separate Windows Actions workflow builds and tests an experimental x64
+package against the official Qmmp 2.4.3 installer (Qt 6.11.3 / MinGW 13.1.0).
+Close Qmmp, extract the package and merge its `bin` and `lib` directories into
+the matching Qmmp installation. Do not copy Qt or compiler runtime DLLs over
+the existing player. Restart Qmmp and enable the Atari decoder.
+
 ## Settings and metadata
 
 One playback pass by default. Explicit or detected loops receive a five-second

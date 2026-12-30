@@ -12,7 +12,17 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <filesystem>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <sys/resource.h>
+#endif
 
 namespace {
 using namespace atari;
@@ -25,7 +35,7 @@ uint32_t be32(const uint8_t *p)
 
 bool readFile(const char *path, std::vector<uint8_t> &data)
 {
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    std::ifstream input(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
     const auto size = input.tellg();
     if (size < 17 || size > std::streamoff(maxFileSize)) return false;
     data.resize(size_t(size));
@@ -189,6 +199,37 @@ int mainImpl(int argc, char **argv)
 }
 }
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv)
+{
+    if (_setmode(_fileno(stdout), _O_BINARY) < 0) return 5;
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    // Apply renderer limits where nested jobs are supported.
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
+        limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_PROCESS_TIME;
+        limit.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = 180LL * 10000000;
+        limit.ProcessMemoryLimit = 512u * 1024 * 1024;
+        if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof limit))
+            AssignProcessToJobObject(job, GetCurrentProcess());
+    }
+    int result = 6;
+    try {
+        std::vector<std::string> arguments;
+        std::vector<char *> pointers;
+        for (int i = 0; i < argc; ++i) {
+            const auto utf8 = std::filesystem::path(argv[i]).u8string();
+            arguments.emplace_back(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+        }
+        for (auto &arg : arguments) pointers.push_back(arg.data());
+        pointers.push_back(nullptr);
+        result = mainImpl(argc, pointers.data());
+    } catch (...) {}
+    if (job) CloseHandle(job);
+    return result;
+}
+#else
 int main(int argc, char **argv)
 {
     // Keep malformed input or a broken emulated driver out of the player process.
@@ -199,3 +240,4 @@ int main(int argc, char **argv)
     try { return mainImpl(argc, argv); }
     catch (...) { return 6; }
 }
+#endif

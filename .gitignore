@@ -12,6 +12,8 @@ Testing/
 *.a
 *.so
 *.so.*
+*.dll
+*.exe
 /qmmp-atari-helper
 /pcm-cache-test
 /album-metadata-test

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(qmmp_atarist VERSION 0.1.4 LANGUAGES CXX)
+project(qmmp_atarist VERSION 0.1.5 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -24,8 +24,19 @@ add_library(atari_engine STATIC
     ${ENGINE}/YmRenderer.cpp
 )
 target_include_directories(atari_engine PUBLIC "${ENGINE}")
+if(WIN32)
+    set(PCM_PROCESS src/pcm-process-win.cpp)
+else()
+    set(PCM_PROCESS src/pcm-process.cpp)
+endif()
 add_executable(qmmp-atari-helper src/atari-helper.cpp src/loop-detector.cpp)
 target_link_libraries(qmmp-atari-helper PRIVATE atari_engine)
+if(WIN32)
+    if(NOT MINGW)
+        message(FATAL_ERROR "The Windows build targets Qmmp's MinGW ABI")
+    endif()
+    target_link_options(qmmp-atari-helper PRIVATE -municode)
+endif()
 
 if(ATARI_BUILD_PLUGIN)
     find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
@@ -40,9 +51,12 @@ if(ATARI_BUILD_PLUGIN)
     add_library(atari MODULE
         src/atari-factory.cpp src/atari-factory.h
         src/atari-metadata.cpp src/atari-metadata.h
-        src/pcm-process.cpp src/pcm-process.h
+        ${PCM_PROCESS} src/pcm-process.h
     )
     set_target_properties(atari PROPERTIES AUTOMOC ON OUTPUT_NAME atariaudio)
+    if(WIN32)
+        set_target_properties(atari PROPERTIES PREFIX "")
+    endif()
     target_include_directories(atari PRIVATE "${QMMP_INCLUDE_DIR}")
     target_compile_definitions(atari PRIVATE ATARI_PLUGIN_VERSION="${PROJECT_VERSION}")
     target_link_libraries(atari PRIVATE Qt6::Core Qt6::Widgets Threads::Threads "${QMMP_LIBRARY}")
@@ -53,7 +67,7 @@ if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME atari-renderer COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer-test.py" "$<TARGET_FILE:qmmp-atari-helper>")
-    add_executable(pcm-cache-test tests/pcm-cache-test.cpp src/pcm-process.cpp)
+    add_executable(pcm-cache-test tests/pcm-cache-test.cpp ${PCM_PROCESS})
     target_include_directories(pcm-cache-test PRIVATE src)
     target_link_libraries(pcm-cache-test PRIVATE Threads::Threads)
     add_test(NAME pcm-cache COMMAND pcm-cache-test)
