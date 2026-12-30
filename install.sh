@@ -63,6 +63,7 @@ if [[ -f BUILD-INFO.txt ]]; then
     [[ -r /etc/os-release ]] || die "Unable to identify the operating system"
     # This file is supplied by the operating system, not the release archive.
     . /etc/os-release
+    if [[ "${ID:-}" == arch ]]; then VERSION_ID=rolling; fi
     [[ "$(manifest os)" == "${ID:-}" && "$(manifest os_version)" == "${VERSION_ID:-rolling}" ]] ||
         die "This binary targets a different Linux distribution/version. Build from source instead."
     qt_build="$(manifest qt_version)"

@@ -83,6 +83,7 @@ build)
     if grep -E 'not found|undefined symbol' /tmp/link-check.txt; then exit 1; fi
 
     . /etc/os-release
+    if [[ "${ID:-}" == arch ]]; then VERSION_ID=rolling; fi
     version="$(sed -nE 's/^project\(qmmp_atari VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CMakeLists.txt)"
     mkdir -p /artifacts/licenses
     cp /build/libatariaudio.so /build/qmmp-atari-helper install.sh README.md COPYING /artifacts/
