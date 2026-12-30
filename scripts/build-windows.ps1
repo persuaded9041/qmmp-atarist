@@ -90,7 +90,11 @@ foreach ($Binary in @('atariaudio.dll', 'qmmp-atari-helper.exe')) {
 
 $Version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(qmmp_atarist VERSION ([0-9.]+)').Groups[1].Value
 if (-not $Version) { throw 'Project version not found' }
-$Package = Join-Path $Output "qmmp-atarist-$Version-win64-qmmp$QmmpVersion"
+if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$Version") {
+    throw "Tag must match the CMake project version: v$Version"
+}
+$Name = "qmmp-atarist-$Version-win64-qmmp$QmmpVersion"
+$Package = Join-Path $Output $Name
 if (Test-Path $Package) { Remove-Item -Recurse -Force $Package }
 $InputDir = Join-Path $Package 'lib/qmmp-2.4/Input'
 $BinDir = Join-Path $Package 'bin'
@@ -104,11 +108,25 @@ Copy-Item vendor/AtariAudio/LICENSE (Join-Path $Licenses 'AtariAudio-LICENSE')
 Copy-Item vendor/AtariAudio/src/external/Musashi/readme.txt (Join-Path $Licenses 'Musashi-README.txt')
 Copy-Item (Join-Path $QmmpHeaders '../COPYING') (Join-Path $Licenses 'qmmp-COPYING')
 Copy-Item (Join-Path $QmmpHeaders '../AUTHORS') (Join-Path $Licenses 'qmmp-AUTHORS')
-@"
+$Manifest = @"
 plugin_version=$Version
 qmmp_version=$QmmpVersion
 qt_version=$QtVersion
+os=windows
+os_version=10/11
 compiler=MinGW GCC 13.1.0
 architecture=x86_64
-"@ | Set-Content (Join-Path $Package 'BUILD-INFO.txt') -Encoding ascii
-Write-Host "Windows preview package: $Package"
+"@
+# Use LF in manifests and checksum lists so the Linux release job can check them.
+$Manifest = ($Manifest -replace "`r`n", "`n") + "`n"
+[IO.File]::WriteAllText((Join-Path $Package 'BUILD-INFO.txt'), $Manifest, [Text.Encoding]::ASCII)
+$Archive = Join-Path $Output "$Name.zip"
+$Info = Join-Path $Output "$Name.txt"
+$Checksum = Join-Path $Output "$Name.sha256"
+Compress-Archive -LiteralPath $Package -DestinationPath $Archive -Force
+Copy-Item (Join-Path $Package 'BUILD-INFO.txt') $Info -Force
+$Lines = foreach ($File in @($Archive, $Info)) {
+    "$((Get-FileHash $File -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($File))"
+}
+[IO.File]::WriteAllText($Checksum, ($Lines -join "`n") + "`n", [Text.Encoding]::ASCII)
+Write-Host "Packaged $Archive"
