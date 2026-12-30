@@ -15,6 +15,7 @@ Testing/
 /qmmp-atari-helper
 /pcm-cache-test
 /album-metadata-test
+/plugin-smoke-test
 __pycache__/
 *.pyc
 /.idea/
@@ -24,6 +25,5 @@ __pycache__/
 *.[yY][mM]
 *.[sS][nN][dD][hH]
 *.pcm
-
 /test-audio/
 *.[sS][nN][dD]

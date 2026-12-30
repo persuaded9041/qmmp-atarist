@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Build and install the Qmmp ATARI input plugin.
+# Install the Qmmp Atari plugin from a source or binary package.
 set -euo pipefail
 
-die() {
-    echo "$*" >&2
-    exit 1
-}
+die() { echo "$*" >&2; exit 1; }
 
 system_install=false
 case "${1:-}" in
@@ -13,9 +10,9 @@ case "${1:-}" in
     --help|-h) echo "Usage: bash install.sh [--system]"; exit 0 ;;
 esac
 [[ $# == 0 ]] || die "Usage: bash install.sh [--system]"
-
 cd "$(dirname "$(realpath "$0")")"
-for tool in cmake cc c++ ldd awk; do
+
+for tool in ldd awk install; do
     command -v "$tool" >/dev/null || die "Missing tool: $tool"
 done
 
@@ -26,8 +23,8 @@ printf '%s\n' "$versions"
 grep -Eq 'QMMP version: 2\.3\.3([[:space:]]|$)' <<<"$versions" ||
     die "This plugin targets Qmmp 2.3.3. Build against the corresponding API headers."
 
-qmmp_library="${QMMP_LIBRARY:-$(ldd "$(realpath "$qmmp_bin")" |
-    awk '$1 ~ /^libqmmp\.so/ && $2 == "=>" && !found {print $3; found=1}')}"
+deps="$(ldd "$(realpath "$qmmp_bin")")"
+qmmp_library="${QMMP_LIBRARY:-$(awk '$1 ~ /^libqmmp\.so/ && $2 == "=>" && !found {print $3; found=1}' <<<"$deps")}"
 [[ -n "$qmmp_library" && -f "$qmmp_library" ]] ||
     die "Unable to locate libqmmp; set QMMP_LIBRARY"
 
@@ -45,16 +42,61 @@ fi
 
 echo "Qmmp library: $qmmp_library"
 echo "Qmmp plugins: $plugins"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DATARI_BUILD_PLUGIN=ON -DQMMP_LIBRARY="$qmmp_library"
-cmake --build build --parallel "${JOBS:-2}"
+
+if [[ -f BUILD-INFO.txt ]]; then
+    # Read the manifest as data; do not execute it.
+    manifest() { awk -F= -v key="$1" '$1 == key {print substr($0,length(key)+2); exit}' BUILD-INFO.txt; }
+    cat BUILD-INFO.txt
+    [[ -s libatariaudio.so && -x qmmp-atari-helper ]] ||
+        die "Incomplete binary package"
+    [[ "$(manifest qmmp_version)" == 2.3.3 ]] || die "Unexpected Qmmp target"
+    [[ "$(manifest architecture)" == "$(uname -m)" ]] ||
+        die "Wrong CPU architecture. Build from source instead."
+    [[ -r /etc/os-release ]] || die "Unable to identify the operating system"
+    # This file is supplied by the operating system, not the release archive.
+    . /etc/os-release
+    [[ "$(manifest os)" == "${ID:-}" && "$(manifest os_version)" == "${VERSION_ID:-}" ]] ||
+        die "This binary targets a different Linux distribution/version. Build from source instead."
+    qt_build="$(manifest qt_version)"
+    qt_runtime="$(awk '/^Using Qt version:/ {print $NF; exit}' <<<"$versions")"
+    [[ "$qt_build" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$qt_runtime" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+        "${qt_build%.*}" == "${qt_runtime%.*}" ]] ||
+        die "Qt version mismatch ($qt_build vs $qt_runtime). Build from source instead."
+
+    plugin_file="$PWD/libatariaudio.so"
+    helper_file="$PWD/qmmp-atari-helper"
+    qt_core="$(awk '$1 ~ /^libQt6Core\.so/ && $2 == "=>" && !found {print $3; found=1}' <<<"$deps")"
+    libpaths="$(dirname "$qmmp_library")"
+    [[ -z "$qt_core" ]] || libpaths="$libpaths:$(dirname "$qt_core")"
+    for binary in "$plugin_file" "$helper_file"; do
+        if ! report="$(LD_LIBRARY_PATH="$libpaths${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd -r "$binary" 2>&1)" ||
+            grep -Eq 'not found|undefined symbol' <<<"$report"; then
+            printf '%s\n' "$report" >&2
+            die "Binary dependencies are incompatible. Build from source instead."
+        fi
+    done
+else
+    [[ -f CMakeLists.txt ]] || die "No source files or complete binary package found"
+    for tool in cmake cc c++; do
+        command -v "$tool" >/dev/null || die "Missing tool: $tool"
+    done
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DATARI_BUILD_PLUGIN=ON -DQMMP_LIBRARY="$qmmp_library"
+    cmake --build build --parallel "${JOBS:-2}"
+    plugin_file="$PWD/build/libatariaudio.so"
+    helper_file="$PWD/build/qmmp-atari-helper"
+fi
 
 data="$HOME/.local/share/qmmp-atari"
 helper="$HOME/.local/libexec/qmmp-atari-helper"
 mkdir -p "$data" "$(dirname "$helper")"
-install -m 755 build/qmmp-atari-helper "$helper"
+install -m 755 "$helper_file" "$helper"
+if [[ -d licenses ]]; then
+    mkdir -p "$data/licenses"
+    cp -a licenses/. "$data/licenses/"
+fi
 
 if "$system_install"; then
-    sudo install -m 755 build/libatariaudio.so "$plugins/Input/libatariaudio.so"
+    sudo install -m 755 "$plugin_file" "$plugins/Input/libatariaudio.so"
     echo "Installed Atari decoder. Restart Qmmp and disable the legacy YM decoder if necessary."
     exit 0
 fi
@@ -72,7 +114,7 @@ for item in "$plugins/Input"/*; do
     [[ "$(basename "$item")" == libatariaudio.so ]] && continue
     ln -s "$item" "$tree/Input/$(basename "$item")"
 done
-install -m 755 build/libatariaudio.so "$tree/Input/libatariaudio.so"
+install -m 755 "$plugin_file" "$tree/Input/libatariaudio.so"
 
 launcher="$HOME/.local/bin/qmmp-atari"
 temporary="$(mktemp "$HOME/.local/bin/.qmmp-atari.XXXXXXXX")"

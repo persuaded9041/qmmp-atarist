@@ -1,97 +1,69 @@
-# Qmmp Atari Audio
+# qmmp-atari
 
-An input plugin for Qmmp 2.3.3 / Qt 6 on Linux, using
-[AtariAudio 1.31](https://github.com/arnaud-carre/AtariAudio) by Arnaud Carré.
-It plays Atari YM and SNDH files, including LZH-packed YM and ICE-packed SNDH.
+YM and SNDH input plugin for Qmmp 2.3.3 / Qt 6 on Linux, powered by
+[AtariAudio 1.31](https://github.com/arnaud-carre/AtariAudio) by Arnaud Carré,
+the engine behind [SNDH and YM Archive Player](https://github.com/arnaud-carre/sndh-player).
 
-- YM2149 and Atari ST/STE audio emulation; SNDH music drivers run on an emulated 68000.
-- 44.1 kHz, 16-bit stereo PCM with identical left and right channels (no artificial stereo).
-- Background PCM cache for seeking without replaying from the beginning.
-- Separate playlist entries for SNDH subsongs, native tags and optional album metadata.
-- One playback pass by default. A confirmed loop continues naturally for five
-  seconds with a fade-out; the preceding audio is unchanged.
-- Configurable minimum duration for automatic fade-out (10 seconds by default).
-  Explicit nonzero YM3b/YM5/YM6 loop points and per-track metadata overrides
-  take precedence. The loop-count setting applies to explicit YM loop points.
-- SNDH and YM without an explicit loop point use a bounded audio-recurrence
-  analysis. Ambiguous results, unknown timing and short tracks are not faded
-  automatically. A repeated jingle can still be musically non-looping, so
-  automatic detection is a heuristic, not authoritative metadata.
-  SNDH without known timing uses a three-minute estimate.
+Supports packed YM/SNDH files, Atari ST/STE audio, SNDH subsongs, cached seeking,
+native metadata, album covers and loop-aware fades.
 
-## Build and install
+## Install
 
-Requires Qmmp 2.3.3, a matching Qt 6 development environment, CMake 3.20+,
-a C++20 compiler and Python 3 (tests).
+Download the binary package from Releases (Ubuntu 26.10, x86_64, Qmmp 2.3.3)
+or extract the source archive. For a source build, install a matching Qt 6
+development environment, CMake 3.20+, a C++20 compiler and Python 3.
+
+From the extracted directory:
 
 ```sh
 bash install.sh --system
-ctest --test-dir build --output-on-failure
 ```
 
-Restart Qmmp. In Settings → Plugins → Input, enable **Atari YM / SNDH
-(AtariAudio)** and disable the legacy YM Audio Plugin to avoid decoder conflicts.
-The installer does not remove or overwrite the legacy decoder.
+Restart Qmmp, enable **Atari YM / SNDH (AtariAudio)** under Input plugins and
+disable the legacy YM decoder. For an isolated installation, omit `--system`
+and launch `~/.local/bin/qmmp-atari`.
 
-In the Atari plugin settings, set **Minimum duration for automatic fade-out**
-to the desired number of seconds (0 removes the minimum). Reload existing
-playlist entries after changing playback settings to refresh their displayed
-durations.
+The binary package checks the target ABI before installing; use the source
+archive for other distributions or Qt versions.
 
-For a separate launcher, run `bash install.sh` without `--system`, then
-`~/.local/bin/qmmp-atari`. The renderer is installed at
-`~/.local/libexec/qmmp-atari-helper`. Use `QMMP_ATARI_DEBUG=1` for diagnostics.
+## Settings and metadata
 
-## Test fixtures
+One playback pass by default. Explicit or detected loops receive a five-second
+fade after the normal duration. Automatic detection is heuristic and applies
+to tracks of at least 10 seconds by default (configurable in plugin settings).
+Reload playlist entries after changing playback settings.
 
-Generate original diagnostic tones (including a two-subsong SNDH executable):
-
-```sh
-python3 tests/renderer-test.py --fixtures ./test-audio
-```
-
-Open `test-audio/diagnostic.sndh` in Qmmp. It should produce two playlist entries
-with different tones and durations of approximately two and three seconds.
-These are test signals, not songs. To build only the standalone renderer:
-
-```sh
-cmake -S . -B build-helper -DATARI_BUILD_PLUGIN=OFF
-cmake --build build-helper
-ctest --test-dir build-helper --output-on-failure
-```
-
-To build release artifacts in Docker:
-
-```sh
-docker build --target artifacts --output type=local,dest=dist .
-```
-
-The produced plugin must match the installed Qmmp and Qt ABI.
-
-## Metadata
-
-Native title, author, year, ripper and converter/comment are read when available.
-An optional `metadata.json` in the album directory uses the same schema as
-qmmp-pmd, qmmp-fmp and qmmp-vgm:
+Optional `metadata.json` in the album directory:
 
 ```json
 {
   "version": 1,
   "album": "Album name",
-  "year": 1990,
   "cover": "cover.jpg",
   "tracks": {
-    "01 Track.ym": {"track": 1, "title": "Track", "composer": "Composer"},
-    "Music.sndh#2": {"track": 2, "title": "Second subsong", "loop": true},
-    "Music.sndh#7": {"loop": false}
+    "Music.sndh#1": {"title": "First subsong", "track": 1, "loop": true},
+    "Music.sndh#2": {"track": 2, "loop": false}
   }
 }
 ```
 
-The optional boolean `loop` forces the five-second continuation on or off,
-regardless of the automatic threshold. Without it, detection is automatic.
-For an SNDH with multiple subsongs, append `#N` (1-based) to the exact filename;
-a subsong override takes precedence over a file-wide value.
+`loop` overrides detection and the duration threshold. Use the exact filename;
+append `#N` for a 1-based subsong. Source music files are never altered.
 
-Source files are never modified. See `vendor/README.md` for third-party credits.
-GPL-2.0-only for the plugin; upstream licenses are retained.
+## Development and releases
+
+```sh
+ctest --test-dir build --output-on-failure
+docker buildx build --target artifacts --output type=local,dest=dist/bin .
+```
+
+GitHub Actions builds and tests commits to `main` and pull requests. A tag
+matching the version in `CMakeLists.txt` publishes binary and source packages
+with SHA-256 checksums. The same packaging command runs locally from a clean Git
+checkout: `bash scripts/package-release.sh`.
+
+## License
+
+GPL-2.0-only. AtariAudio and Musashi are MIT-licensed; see
+[third-party credits and licenses](vendor/README.md) (also included in the
+binary package under `licenses/`).
