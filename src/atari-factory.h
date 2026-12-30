@@ -2,6 +2,10 @@
 #pragma once
 
 #include <qmmp/decoderfactory.h>
+#include <utility>
+
+using AtariTrackList = decltype(std::declval<DecoderFactory &>().createPlayList(
+    QString(), TrackInfo::Parts(), nullptr));
 
 class AtariFactory final : public QObject, public DecoderFactory
 {
@@ -13,7 +17,7 @@ public:
     bool canDecode(QIODevice *input) const override;
     DecoderProperties properties() const override;
     Decoder *create(const QString &path, QIODevice *input) override;
-    QList<TrackInfo *> createPlayList(const QString &path, TrackInfo::Parts parts,
+    AtariTrackList createPlayList(const QString &path, TrackInfo::Parts parts,
                                      QStringList *ignored) override;
     MetaDataModel *createMetaDataModel(const QString &path, bool readOnly) override;
     QDialog *createSettings(QWidget *parent) override;

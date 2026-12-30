@@ -18,10 +18,12 @@ done
 
 qmmp_bin="${QMMP_BIN:-$(command -v qmmp || true)}"
 [[ -n "$qmmp_bin" && -x "$qmmp_bin" ]] || die "Qmmp not found; set QMMP_BIN"
-versions="$("$qmmp_bin" --version 2>&1)"
+versions="$(LC_ALL=C "$qmmp_bin" --version 2>&1)"
 printf '%s\n' "$versions"
-grep -Eq 'QMMP version: 2\.3\.3([[:space:]]|$)' <<<"$versions" ||
-    die "This plugin targets Qmmp 2.3.3. Build against the corresponding API headers."
+qmmp_version="$(awk '/^QMMP version:/ {print $3; exit}' <<<"$versions")"
+qt_runtime="$(awk '/^Using Qt version:/ {print $NF; exit}' <<<"$versions")"
+[[ "$qmmp_version" =~ ^2\.[234]\.[0-9]+$ && "$qt_runtime" =~ ^6\.[0-9]+\.[0-9]+$ ]] ||
+    die "Qmmp 2.2–2.4 with Qt 6 is required."
 
 deps="$(ldd "$(realpath "$qmmp_bin")")"
 qmmp_library="${QMMP_LIBRARY:-$(awk '$1 ~ /^libqmmp\.so/ && $2 == "=>" && !found {print $3; found=1}' <<<"$deps")}"
@@ -30,9 +32,14 @@ qmmp_library="${QMMP_LIBRARY:-$(awk '$1 ~ /^libqmmp\.so/ && $2 == "=>" && !found
 
 plugins="${QMMP_ORIGINAL_PLUGINS:-}"
 if [[ -z "$plugins" ]]; then
-    command -v dpkg >/dev/null || die "Set QMMP_ORIGINAL_PLUGINS on non-Debian systems"
-    first_plugin="$(dpkg -L qmmp 2>/dev/null |
-        awk '/\/Input\/[^/]+\.so$/ && !found {print; found=1}' || true)"
+    first_plugin=""
+    if command -v dpkg >/dev/null; then
+        first_plugin="$(dpkg -L qmmp 2>/dev/null | awk '/\/Input\/[^/]+\.so$/ && !found {print; found=1}' || true)"
+    elif command -v rpm >/dev/null; then
+        first_plugin="$(rpm -ql qmmp 2>/dev/null | awk '/\/Input\/[^/]+\.so$/ && !found {print; found=1}' || true)"
+    elif command -v pacman >/dev/null; then
+        first_plugin="$(pacman -Qlq qmmp 2>/dev/null | awk '/\/Input\/[^/]+\.so$/ && !found {print; found=1}' || true)"
+    fi
     if [[ -n "$first_plugin" && -f "$first_plugin" ]]; then
         plugins="$(dirname "$(dirname "$first_plugin")")"
     fi
@@ -49,16 +56,16 @@ if [[ -f BUILD-INFO.txt ]]; then
     cat BUILD-INFO.txt
     [[ -s libatariaudio.so && -x qmmp-atari-helper ]] ||
         die "Incomplete binary package"
-    [[ "$(manifest qmmp_version)" == 2.3.3 ]] || die "Unexpected Qmmp target"
+    [[ "$(manifest qmmp_version)" == "$qmmp_version" ]] ||
+        die "Qmmp version mismatch ($(manifest qmmp_version) vs $qmmp_version). Build from source instead."
     [[ "$(manifest architecture)" == "$(uname -m)" ]] ||
         die "Wrong CPU architecture. Build from source instead."
     [[ -r /etc/os-release ]] || die "Unable to identify the operating system"
     # This file is supplied by the operating system, not the release archive.
     . /etc/os-release
-    [[ "$(manifest os)" == "${ID:-}" && "$(manifest os_version)" == "${VERSION_ID:-}" ]] ||
+    [[ "$(manifest os)" == "${ID:-}" && "$(manifest os_version)" == "${VERSION_ID:-rolling}" ]] ||
         die "This binary targets a different Linux distribution/version. Build from source instead."
     qt_build="$(manifest qt_version)"
-    qt_runtime="$(awk '/^Using Qt version:/ {print $NF; exit}' <<<"$versions")"
     [[ "$qt_build" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$qt_runtime" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
         "${qt_build%.*}" == "${qt_runtime%.*}" ]] ||
         die "Qt version mismatch ($qt_build vs $qt_runtime). Build from source instead."
@@ -80,7 +87,29 @@ else
     for tool in cmake cc c++; do
         command -v "$tool" >/dev/null || die "Missing tool: $tool"
     done
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DATARI_BUILD_PLUGIN=ON -DQMMP_LIBRARY="$qmmp_library"
+    header_version() {
+        local file="$1/qmmp/qmmp.h"
+        [[ -f "$file" ]] || return 1
+        local part
+        local values=()
+        for part in MAJOR MINOR PATCH; do
+            values+=("$(awk -v key="QMMP_VERSION_$part" '$1=="#define" && $2==key {print $3; exit}' "$file")")
+        done
+        printf '%s.%s.%s' "${values[@]}"
+    }
+    headers="${QMMP_INCLUDE_DIR:-}"
+    if [[ -z "$headers" ]]; then
+        for candidate in /usr/include /usr/local/include "$PWD/vendor/qmmp-2.3.3/include"; do
+            if [[ "$(header_version "$candidate" || true)" == "$qmmp_version" ]]; then
+                headers="$candidate"
+                break
+            fi
+        done
+    fi
+    [[ -n "$headers" && "$(header_version "$headers" || true)" == "$qmmp_version" ]] ||
+        die "Matching Qmmp $qmmp_version headers not found. Set QMMP_INCLUDE_DIR (the parent of qmmp/)."
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DATARI_BUILD_PLUGIN=ON \
+        -DQMMP_LIBRARY="$qmmp_library" -DQMMP_INCLUDE_DIR="$headers"
     cmake --build build --parallel "${JOBS:-2}"
     plugin_file="$PWD/build/libatariaudio.so"
     helper_file="$PWD/build/qmmp-atari-helper"

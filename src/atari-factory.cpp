@@ -180,7 +180,7 @@ Decoder *AtariFactory::create(const QString &path, QIODevice *)
     return new DecoderAtari(path);
 }
 
-QList<TrackInfo *> AtariFactory::createPlayList(const QString &path, TrackInfo::Parts parts,
+AtariTrackList AtariFactory::createPlayList(const QString &path, TrackInfo::Parts parts,
                                             QStringList *)
 {
     TrackMetadata metadata;
@@ -188,23 +188,27 @@ QList<TrackInfo *> AtariFactory::createPlayList(const QString &path, TrackInfo::
         return {};
 
     const auto makeItem = [&](const QString &itemPath, const TrackMetadata &track) {
-        auto *info = new TrackInfo(itemPath);
-        info->setDuration(track.duration);
+        TrackInfo info(itemPath);
+        info.setDuration(track.duration);
         if (parts & TrackInfo::MetaData)
-            info->setValues(track.tags);
+            info.setValues(track.tags);
         if (parts & TrackInfo::Properties) {
-            info->setValue(Qmmp::FORMAT_NAME, track.format);
-            info->setValue(Qmmp::SAMPLERATE, track.rate);
-            info->setValue(Qmmp::CHANNELS, channels);
-            info->setValue(Qmmp::BITS_PER_SAMPLE, bitsPerSample);
-            info->setValue(Qmmp::BITRATE, track.rate * bitsPerSample * channels / 1000);
+            info.setValue(Qmmp::FORMAT_NAME, track.format);
+            info.setValue(Qmmp::SAMPLERATE, track.rate);
+            info.setValue(Qmmp::CHANNELS, channels);
+            info.setValue(Qmmp::BITS_PER_SAMPLE, bitsPerSample);
+            info.setValue(Qmmp::BITRATE, track.rate * bitsPerSample * channels / 1000);
         }
+#if QMMP_VERSION_INT >= 0x020400
         return info;
+#else
+        return new TrackInfo(info);
+#endif
     };
     int requested = 0;
     sourcePath(path, &requested);
     if (requested || metadata.subsongCount == 1) return {makeItem(path, metadata)};
-    QList<TrackInfo *> items;
+    AtariTrackList items;
     // Qmmp's virtual-track protocol preserves the selected subsong in playlists.
     for (int sub = 1; sub <= metadata.subsongCount; ++sub) {
         const auto itemPath = subsongPath(path, sub);

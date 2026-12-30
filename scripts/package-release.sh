@@ -1,49 +1,60 @@
 #!/usr/bin/env bash
-# Build, test and package the exact committed source on a Linux/amd64 Docker host.
+# Build and package one Linux/amd64 target from a clean Git checkout.
 set -euo pipefail
-
 cd "$(dirname "$(realpath "$0")")/.."
+target="${1:-ubuntu26.10-qmmp2.3.3}"
+case "$target" in
+    debian13) image=debian:13; os=debian; os_version=13; mode=native ;;
+    ubuntu26.04) image=ubuntu:26.04; os=ubuntu; os_version=26.04; mode=native ;;
+    ubuntu26.10) image=ubuntu:26.10; os=ubuntu; os_version=26.10; mode=native ;;
+    ubuntu26.10-qmmp2.3.3) image=ubuntu:26.10; os=ubuntu; os_version=26.10; mode=upstream ;;
+    fedora45) image=fedora:45; os=fedora; os_version=45; mode=native ;;
+    arch) image=archlinux:base; os=arch; os_version=rolling; mode=native ;;
+    *) echo "Unknown target: $target" >&2; exit 2 ;;
+esac
 version="$(sed -nE 's/^project\(qmmp_atari VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CMakeLists.txt)"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid project version" >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 if [[ "${GITHUB_REF_TYPE:-}" == tag && "${GITHUB_REF_NAME:-}" != "v$version" ]]; then
     echo "Tag must match the CMake project version: v$version" >&2
     exit 1
 fi
-
-# The source archive must match the binary, including all vendored sources.
 if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
     echo "Commit or stash local changes before packaging a release." >&2
     exit 1
 fi
-
-name="qmmp-atari-$version-linux-x86_64-ubuntu26.10-qmmp2.3.3"
-source_name="qmmp-atari-$version-source"
-out="$PWD/dist/release"
+out="$PWD/dist/release/$target"
 mkdir -p "$out"
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
-docker buildx build --platform linux/amd64 --target artifacts \
-    --build-arg "BUILD_JOBS=${BUILD_JOBS:-2}" \
-    --output "type=local,dest=$stage/$name" .
-info="$stage/$name/BUILD-INFO.txt"
-for line in "plugin_version=$version" "qmmp_version=2.3.3" "os=ubuntu" "os_version=26.10" "architecture=x86_64"; do
+docker buildx build --pull --platform linux/amd64 --target artifacts \
+    --build-arg "BASE_IMAGE=$image" --build-arg "QMMP_MODE=$mode" \
+    --build-arg "BUILD_JOBS=${BUILD_JOBS:-2}" --output "type=local,dest=$stage/bin" .
+info="$stage/bin/BUILD-INFO.txt"
+for line in "plugin_version=$version" "os=$os" "os_version=$os_version" "architecture=x86_64" "build_mode=$mode"; do
     grep -Fxq "$line" "$info" || { echo "Unexpected build target: $line" >&2; exit 1; }
 done
-for file in libatariaudio.so qmmp-atari-helper install.sh; do
-    [[ -s "$stage/$name/$file" ]] || { echo "Missing artifact: $file" >&2; exit 1; }
+qmmp="$(sed -n 's/^qmmp_version=//p' "$info")"
+qt="$(sed -n 's/^qt_version=//p' "$info")"
+[[ "$qmmp" =~ ^2\.[234]\.[0-9]+$ && "$qt" =~ ^6\.[0-9]+\.[0-9]+$ ]]
+[[ "$mode" != upstream || "$qmmp" == 2.3.3 ]]
+for file in libatariaudio.so qmmp-atari-helper install.sh COPYING licenses/AtariAudio-LICENSE; do
+    [[ -s "$stage/bin/$file" ]] || { echo "Missing artifact: $file" >&2; exit 1; }
 done
-qt_version="$(sed -n 's/^qt_version=//p' "$info")"
-[[ "$qt_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-
+name="qmmp-atari-$version-linux-x86_64-$os$os_version-qmmp$qmmp"
+if [[ "$os" == arch ]]; then name="qmmp-atari-$version-linux-x86_64-arch-qmmp$qmmp"; fi
+# Include the build mode in the custom upstream archive's name to prevent collisions.
+if [[ "$mode" == upstream ]]; then name="$name-upstream"; fi
+mv "$stage/bin" "$stage/$name"
 tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
-git archive --format=tar.gz --prefix="qmmp-atari-$version/" \
-    --output="$out/$source_name.tar.gz" HEAD
+cp "$stage/$name/BUILD-INFO.txt" "$out/$name.txt"
+(cd "$out" && sha256sum "$name.tar.gz" "$name.txt" > "$name.sha256")
 
-(
-    cd "$out"
-    sha256sum "$name.tar.gz" "$source_name.tar.gz" > SHA256SUMS
-)
-printf 'Prebuilt package for Linux x86_64, Ubuntu 26.10, Qmmp 2.3.3, Qt %s.\nExtract the binary archive and run `bash install.sh --system`.\nFor other ABI targets, build the accompanying source archive locally.\n' \
-    "$qt_version" > "$out/RELEASE-NOTES.md"
-printf 'Packaged version %s in %s\n' "$version" "$out"
+# Include the corresponding source exactly once in the matrix.
+if [[ "$target" == ubuntu26.10-qmmp2.3.3 ]]; then
+    source_name="qmmp-atari-$version-source"
+    git archive --format=tar.gz --prefix="qmmp-atari-$version/" \
+        --output="$out/$source_name.tar.gz" HEAD
+    (cd "$out" && sha256sum "$source_name.tar.gz" > "$source_name.sha256")
+fi
+printf 'Packaged %s in %s\n' "$name" "$out"

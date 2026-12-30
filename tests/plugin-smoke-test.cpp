@@ -8,6 +8,21 @@
 #include <QTemporaryDir>
 #include <array>
 #include <memory>
+#include <type_traits>
+
+namespace {
+template<class T> const TrackInfo &track(const T &item)
+{
+    if constexpr (std::is_pointer_v<T>) return *item;
+    else return item;
+}
+
+template<class T> void clearTracks(QList<T> &items)
+{
+    if constexpr (std::is_pointer_v<T>) qDeleteAll(items);
+    items.clear();
+}
+}
 
 int main(int argc, char **argv)
 {
@@ -34,22 +49,22 @@ int main(int argc, char **argv)
     QFile f(ym);
     if (!f.open(QIODevice::ReadOnly) || !factory->canDecode(&f)) return 6;
     auto tracks = factory->createPlayList(ym, TrackInfo::AllParts, nullptr);
-    if (tracks.size() != 1 || tracks.first()->value(Qmmp::TITLE) != QStringLiteral("YM diagnostic")) {
-        qDeleteAll(tracks);
+    if (tracks.size() != 1 || track(tracks.first()).value(Qmmp::TITLE) != QStringLiteral("YM diagnostic")) {
+        clearTracks(tracks);
         return 7;
     }
-    qDeleteAll(tracks);
+    clearTracks(tracks);
 
     const auto sndh = directory.filePath(QStringLiteral("diagnostic.sndh"));
     tracks = factory->createPlayList(sndh, TrackInfo::AllParts, nullptr);
-    if (tracks.size() != 2 || tracks[0]->duration() < 1950 || tracks[0]->duration() > 2050 ||
-        tracks[1]->duration() < 2950 || tracks[1]->duration() > 3050) {
-        qDeleteAll(tracks);
+    if (tracks.size() != 2 || track(tracks[0]).duration() < 1950 || track(tracks[0]).duration() > 2050 ||
+        track(tracks[1]).duration() < 2950 || track(tracks[1]).duration() > 3050) {
+        clearTracks(tracks);
         return 8;
     }
-    const auto subsong = tracks[1]->path();
-    const auto duration = tracks[1]->duration();
-    qDeleteAll(tracks);
+    const auto subsong = track(tracks[1]).path();
+    const auto duration = track(tracks[1]).duration();
+    clearTracks(tracks);
     std::unique_ptr<Decoder> decoder(factory->create(subsong, nullptr));
     if (!decoder || !decoder->initialize() || decoder->totalTime() != duration) return 9;
 

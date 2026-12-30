@@ -1,6 +1,6 @@
 # qmmp-atari
 
-YM and SNDH input plugin for Qmmp 2.3.3 / Qt 6 on Linux, powered by
+YM and SNDH input plugin for Qmmp 2.2–2.4 / Qt 6 on Linux, powered by
 [AtariAudio 1.31](https://github.com/arnaud-carre/AtariAudio) by Arnaud Carré,
 the engine behind [SNDH and YM Archive Player](https://github.com/arnaud-carre/sndh-player).
 
@@ -9,9 +9,11 @@ native metadata, album covers and loop-aware fades.
 
 ## Install
 
-Download the binary package from Releases (Ubuntu 26.10, x86_64, Qmmp 2.3.3)
-or extract the source archive. For a source build, install a matching Qt 6
-development environment, CMake 3.20+, a C++20 compiler and Python 3.
+Download the matching Linux x86_64 package from Releases (Debian 13, Ubuntu
+26.04/26.10, Fedora 45 or Arch Linux), or extract the source archive.
+For a source build, install matching Qmmp and Qt 6 development headers,
+CMake 3.20+, a C++20 compiler and Python 3. The included Qmmp 2.3.3
+headers also support local builds of that version.
 
 From the extracted directory:
 
@@ -54,13 +56,14 @@ append `#N` for a 1-based subsong. Source music files are never altered.
 
 ```sh
 ctest --test-dir build --output-on-failure
-docker buildx build --target artifacts --output type=local,dest=dist/bin .
+bash scripts/package-release.sh ubuntu26.04
 ```
 
-GitHub Actions builds and tests commits to `main` and pull requests. A tag
-matching the version in `CMakeLists.txt` publishes binary and source packages
-with SHA-256 checksums. The same packaging command runs locally from a clean Git
-checkout: `bash scripts/package-release.sh`.
+GitHub Actions builds and tests each Linux target against its distribution's
+Qmmp and Qt packages, plus an upstream Qmmp 2.3.3 build for Ubuntu 26.10.
+A tag matching `CMakeLists.txt` publishes all six binary packages and the
+source archive with SHA-256 checksums after every build passes.
+Run the packaging command from a clean Git checkout.
 
 ## License
 
