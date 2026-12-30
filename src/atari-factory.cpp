@@ -260,8 +260,8 @@ QDialog *AtariFactory::createSettings(QWidget *parent)
 
 void AtariFactory::showAbout(QWidget *parent)
 {
-    QMessageBox::about(parent, tr("Atari for Qmmp"),
-        tr("Atari for Qmmp %1 — AtariAudio 1.31 by Arnaud Carré. GPL-2.0.")
+    QMessageBox::about(parent, tr("Atari ST for Qmmp"),
+        tr("Atari ST for Qmmp %1 — AtariAudio 1.31 by Arnaud Carré. GPL-2.0.\n\nDeveloped with the assistance of ChatGPT (OpenAI).")
             .arg(QStringLiteral(ATARI_PLUGIN_VERSION)));
 }
 

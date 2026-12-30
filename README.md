@@ -1,6 +1,6 @@
-# qmmp-atari
+# qmmp-atarist
 
-YM and SNDH input plugin for Qmmp 2.2–2.4 / Qt 6 on Linux, powered by
+Atari ST/STE YM and SNDH input plugin for Qmmp 2.2–2.4 / Qt 6 on Linux, powered by
 [AtariAudio 1.31](https://github.com/arnaud-carre/AtariAudio) by Arnaud Carré,
 the engine behind [SNDH and YM Archive Player](https://github.com/arnaud-carre/sndh-player).
 
@@ -60,10 +60,12 @@ bash scripts/package-release.sh ubuntu26.04
 ```
 
 GitHub Actions builds and tests each Linux target against its distribution's
-Qmmp and Qt packages, plus an upstream Qmmp 2.3.3 build for Ubuntu 26.10.
-A tag matching `CMakeLists.txt` publishes all six binary packages and the
+Qmmp and Qt packages.
+A tag matching `CMakeLists.txt` publishes all five binary packages and the
 source archive with SHA-256 checksums after every build passes.
 Run the packaging command from a clean Git checkout.
+
+This project was developed with the assistance of ChatGPT (OpenAI) and tested and validated by its maintainer.
 
 ## License
 
